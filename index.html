@@ -63,6 +63,8 @@ h2{font-size:1.05rem;margin:24px 0 8px}
 .keybox summary{cursor:pointer;font-weight:600}
 .keyrow{display:flex;gap:8px;margin-top:8px}
 .keyrow button{background:var(--accent);color:var(--accent-ink);border:0;border-radius:10px;padding:0 14px;font:inherit;font-weight:600;cursor:pointer}
+.chk{flex-direction:row;align-items:flex-start;gap:8px;margin:10px 0}
+.chk input{width:auto;margin-top:3px}
 .hint{grid-column:1/-1;font-size:.85rem;color:var(--muted);margin:0}
 .preview{grid-column:span 2;align-self:end;font-size:.9rem;background:var(--bg);border:1px dashed var(--line);border-radius:10px;padding:10px;min-height:44px;display:flex;align-items:center}
 .preview b{font-weight:800}
@@ -97,7 +99,7 @@ h2{font-size:1.05rem;margin:24px 0 8px}
     <div class="scan" id="scanbox">
       <label class="scanbtn" id="scanbtn" for="photo">Scan a nutrition label photo</label>
       <input id="photo" class="hidden" type="file" accept="image/*">
-      <p class="scannote" id="scannote" aria-live="polite">Take or choose a photo of the nutrition table on the packaging.</p>
+      <p class="scannote" id="scannote" aria-live="polite">Photograph just the nutrition table, filling the frame, in good light.</p>
     </div>
     <label class="wide">What did you eat?<input id="name" required maxlength="80" placeholder="e.g. Porridge with banana"></label>
     <label>Meal
@@ -117,6 +119,7 @@ h2{font-size:1.05rem;margin:24px 0 8px}
   <details class="keybox" id="keybox">
     <summary>Label scanning setup</summary>
     <p class="scannote">Scanning sends the photo straight from this phone to Anthropic using your own API key. The key is stored only on this device. Use a key with a spend limit.</p>
+    <label class="chk"><input type="checkbox" id="hq"> Always use the more powerful model (better with hard-to-read labels, but slower and costs more per scan)</label>
     <div class="keyrow"><input id="apikey" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Anthropic API key"><button type="button" id="savekey">Save key</button></div>
   </details>
 
@@ -188,7 +191,7 @@ h2{font-size:1.05rem;margin:24px 0 8px}
     save();
     ['name','cal','pro','carb','fat','per','amt'].forEach(function(id){$(id).value='';});
     setUnit('g');updatePreview();
-    setNote('Take or choose a photo of the nutrition table on the packaging.');
+    setNote('Photograph just the nutrition table, filling the frame, in good light.');
     $('name').focus();render();
   });
   $('list').addEventListener('click',function(e){
@@ -226,21 +229,21 @@ h2{font-size:1.05rem;margin:24px 0 8px}
   function shrink(file){
     return loadBmp(file).then(function(bmp){
       var w=bmp.width||bmp.naturalWidth,h=bmp.height||bmp.naturalHeight;
-      var s=Math.min(1,1400/Math.max(w,h));
+      var s=Math.min(1,1568/Math.max(w,h));
       var cv=document.createElement('canvas');cv.width=Math.round(w*s);cv.height=Math.round(h*s);
       cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
-      return new Promise(function(res,rej){cv.toBlob(function(b){if(b)res(b);else{var e=new Error('photo');e.code='photo';rej(e);}},'image/jpeg',0.85);});
+      return new Promise(function(res,rej){cv.toBlob(function(b){if(b)res(b);else{var e=new Error('photo');e.code='photo';rej(e);}},'image/jpeg',0.92);});
     });
   }
   function b64(blob){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1]);};r.onerror=rej;r.readAsDataURL(blob);});}
-  var PROMPT='This is a photo of the nutrition label on a food product. Read it and reply with only a JSON object: {"name": product name if visible else "", "basis": short text such as "per 100 g" or "per serving (30 g)", "basis_grams": number of grams (or ml) the values refer to, "calories": kcal as a number, "protein": grams, "carbs": grams, "fat": grams, "readable": true or false}. Use kcal, never kJ. If the label has a per 100 g (or per 100 ml) column, use it and set basis_grams to 100. Only if there is no per 100 g column, use the per-serving column and set basis_grams to the serving size in grams or ml, or null if no gram size is printed. Keep decimals exactly as printed. Use null for any value you cannot read clearly. Do not guess.';
+  var PROMPT='This is a photo of the nutrition label on a food product. Read it and reply with only a JSON object: {"name": product name if visible else "", "basis": short text such as "per 100 g" or "per serving (30 g)", "basis_grams": number of grams (or ml) the values refer to, "calories": kcal as a number, "protein": grams, "carbs": grams, "fat": grams, "readable": true or false}. Use kcal, never kJ. If the label has a per 100 g (or per 100 ml) column, use it and set basis_grams to 100. Only if there is no per 100 g column, use the per-serving column and set basis_grams to the serving size in grams or ml, or null if no gram size is printed. Keep decimals exactly as printed. The photo may be tilted, curved, glossy, dim or slightly blurry, and may show the whole packet: find the nutrition table and read it as carefully as you can, ignoring everything else. Use the main Carbohydrate and Fat totals, not the indented of which sugars or saturates lines. Check your reading: calories should be roughly 4 x protein + 4 x carbs + 9 x fat, so if they disagree by a lot, look again. Set readable to false only if no nutrition table is visible at all. If one number is unclear, use null for that value only. Do not guess.';
   function fill(id,v){if(typeof v==='number'&&isFinite(v)&&v>=0)$(id).value=String(Math.round(v*100)/100);}
-  function ask(blob){
+  function ask(blob,model){
     return b64(blob).then(function(data){
       return fetch('https://api.anthropic.com/v1/messages',{
         method:'POST',
         headers:{'content-type':'application/json','x-api-key':getKey(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-        body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:500,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:data}},{type:'text',text:PROMPT}]}]})
+        body:JSON.stringify({model:model,max_tokens:500,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:data}},{type:'text',text:PROMPT}]}]})
       });
     }).then(function(resp){
       if(resp.ok)return resp.json();
@@ -269,6 +272,20 @@ h2{font-size:1.05rem;margin:24px 0 8px}
     if(!navigator.onLine)return 'You are offline. Enter the values by hand.';
     return 'Could not reach Anthropic. Check your connection and try again.';
   }
+  var SONNET='claude-sonnet-5-5',OPUS='claude-opus-5-5',HQK='foodlog-hq';
+  function getHQ(){try{return localStorage.getItem(HQK)==='1';}catch(e){return false;}}
+  $('hq').checked=getHQ();
+  $('hq').addEventListener('change',function(){try{localStorage.setItem(HQK,$('hq').checked?'1':'0');}catch(e){}});
+  function missing(r){return ['calories','protein','carbs','fat'].filter(function(k){return !r||typeof r[k]!=='number';});}
+  function scan(blob){
+    var hq=getHQ();
+    return ask(blob,hq?OPUS:SONNET).then(function(r){
+      var weak=!r||r.readable===false||missing(r).length>=2;
+      if(hq||!weak)return r;
+      setNote('That was hard to read. Trying again with the more powerful model\u2026');
+      return ask(blob,OPUS).then(function(r2){return r2||r;},function(){return r;});
+    });
+  }
   $('scanbtn').addEventListener('click',function(e){
     if(!getKey()){e.preventDefault();$('keybox').open=true;setNote('Add your API key below first, then scan.',true);$('apikey').focus();}
   });
@@ -277,7 +294,7 @@ h2{font-size:1.05rem;margin:24px 0 8px}
     if(!f)return;
     var btn=$('scanbtn');btn.setAttribute('aria-disabled','true');
     setNote('Reading the label\u2026');
-    shrink(f).then(ask).then(function(r){
+    shrink(f).then(scan).then(function(r){
       if(!r||r.readable===false){setNote('Could not read the label. Try a sharper, well-lit photo of the nutrition table.',true);return;}
       if(r.name&&!$('name').value)$('name').value=String(r.name).slice(0,80);
       fill('cal',r.calories);fill('pro',r.protein);fill('carb',r.carbs);fill('fat',r.fat);
@@ -285,8 +302,9 @@ h2{font-size:1.05rem;margin:24px 0 8px}
       if(bg){setUnit('g');$('per').value=String(bg);}else{setUnit('servings');$('per').value='1';}
       $('amt').value='';
       updatePreview();
-      var miss=['calories','protein','carbs','fat'].filter(function(k){return typeof r[k]!=='number';});
-      setNote('Filled in '+(r.basis?String(r.basis):'from the label')+'. Check the numbers, then enter how much you ate ('+(bg?'g':'servings')+') below.'+(miss.length?' Could not read: '+miss.join(', ')+'.':''),miss.length>0);
+      var miss=missing(r),odd=false;
+      if(!miss.length&&r.calories>0){var est=4*r.protein+4*r.carbs+9*r.fat;odd=Math.abs(est-r.calories)/r.calories>0.25;}
+      setNote('Filled in '+(r.basis?String(r.basis):'from the label')+'. Check the numbers, then enter how much you ate ('+(bg?'g':'servings')+') below.'+(miss.length?' Could not read: '+miss.join(', ')+'.':'')+(odd?' The calories do not quite match the macros, so double-check them against the packet.':''),miss.length>0||odd);
       $('amt').focus();
     }).catch(function(e){
       setNote(explain(e),true);
