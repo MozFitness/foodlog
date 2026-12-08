@@ -63,7 +63,10 @@ h2{font-size:1.05rem;margin:24px 0 8px}
 .keybox summary{cursor:pointer;font-weight:600}
 .keyrow{display:flex;gap:8px;margin-top:8px}
 .keyrow button{background:var(--accent);color:var(--accent-ink);border:0;border-radius:10px;padding:0 14px;font:inherit;font-weight:600;cursor:pointer}
-@media (max-width:420px){form{grid-template-columns:1fr 1fr}}
+.hint{grid-column:1/-1;font-size:.85rem;color:var(--muted);margin:0}
+.preview{grid-column:span 2;align-self:end;font-size:.9rem;background:var(--bg);border:1px dashed var(--line);border-radius:10px;padding:10px;min-height:44px;display:flex;align-items:center}
+.preview b{font-weight:800}
+@media (max-width:340px){form{grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){.bar div{transition:none}}
 </style>
 </head>
@@ -87,7 +90,7 @@ h2{font-size:1.05rem;margin:24px 0 8px}
       <div class="macro c"><b id="mc">0 g</b><small>Carbs</small></div>
       <div class="macro f"><b id="mf">0 g</b><small>Fat</small></div>
     </div>
-    <label class="goal">Daily goal (kcal) <input id="goal" type="number" min="0" step="50" inputmode="numeric"></label>
+    <label class="goal">Daily goal (kcal) <input id="goal" type="number" min="0" step="any" inputmode="numeric"></label>
   </section>
 
   <form id="form">
@@ -100,11 +103,14 @@ h2{font-size:1.05rem;margin:24px 0 8px}
     <label>Meal
       <select id="meal"><option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snack</option></select>
     </label>
+    <label>Label is per (<span class="u">g</span>)<input id="per" type="number" min="0" step="any" inputmode="decimal" placeholder="100"></label>
+    <label>You ate (<span class="u">g</span>)<input id="amt" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 150"></label>
+    <p class="hint">Enter the numbers as printed on the label. Set what they are per and how much you ate, and the totals are worked out for you. Leave both blank to log the numbers exactly as typed.</p>
     <label>Calories<input id="cal" type="number" min="0" step="any" required inputmode="decimal"></label>
-    <label>Servings<input id="serv" type="number" min="0.1" step="any" value="1" inputmode="decimal"></label>
-    <label>Protein (g)<input id="pro" type="number" min="0" inputmode="decimal"></label>
-    <label>Carbs (g)<input id="carb" type="number" min="0" inputmode="decimal"></label>
-    <label>Fat (g)<input id="fat" type="number" min="0" inputmode="decimal"></label>
+    <label>Protein (g)<input id="pro" type="number" min="0" step="any" inputmode="decimal"></label>
+    <label>Carbs (g)<input id="carb" type="number" min="0" step="any" inputmode="decimal"></label>
+    <label>Fat (g)<input id="fat" type="number" min="0" step="any" inputmode="decimal"></label>
+    <div class="preview" id="preview" aria-live="polite">Nothing to add yet</div>
     <button class="add" type="submit">Add food</button>
   </form>
 
@@ -128,6 +134,7 @@ h2{font-size:1.05rem;margin:24px 0 8px}
   function key(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
   var $=function(id){return document.getElementById(id);};
   var meals=['Breakfast','Lunch','Dinner','Snack'];
+  function fmt(n){return String(Math.round(n*10)/10);}
   function esc(s){return s.replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
   function render(){
     var k=key(cur),items=data.days[k]||[];
@@ -143,7 +150,7 @@ h2{font-size:1.05rem;margin:24px 0 8px}
     $('bar').classList.toggle('over',data.goal>0&&t.c>data.goal);
     var diff=data.goal-t.c;
     $('status').textContent=data.goal>0?(diff>=0?Math.round(diff)+' kcal left':Math.round(-diff)+' kcal over your goal'):'';
-    $('mp').textContent=Math.round(t.p)+' g';$('mc').textContent=Math.round(t.cb)+' g';$('mf').textContent=Math.round(t.f)+' g';
+    $('mp').textContent=fmt(t.p)+' g';$('mc').textContent=fmt(t.cb)+' g';$('mf').textContent=fmt(t.f)+' g';
     $('list').innerHTML='';
     if(!items.length){$('list').innerHTML='<p class="empty">Nothing logged yet. Add your first food above.</p>';return;}
     meals.forEach(function(m){
@@ -153,20 +160,35 @@ h2{font-size:1.05rem;margin:24px 0 8px}
       var div=document.createElement('div');div.className='meal';
       var html='<h3>'+m+'<span>'+Math.round(sum)+' kcal</span></h3>';
       group.forEach(function(i){
-        html+='<div class="item"><div>'+esc(i.name)+'<small>'+i.cal+' kcal · P '+i.pro+' · C '+i.carb+' · F '+i.fat+'</small></div><button data-id="'+i.id+'" aria-label="Delete '+esc(i.name)+'">×</button></div>';
+        html+='<div class="item"><div>'+esc(i.name)+'<small>'+(i.amt?esc(i.amt)+' · ':'')+fmt(i.cal)+' kcal · P '+fmt(i.pro)+' · C '+fmt(i.carb)+' · F '+fmt(i.fat)+'</small></div><button data-id="'+i.id+'" aria-label="Delete '+esc(i.name)+'">×</button></div>';
       });
       div.innerHTML=html;$('list').appendChild(div);
     });
   }
+  var unit='g';
+  function setUnit(u){unit=u;Array.prototype.forEach.call(document.querySelectorAll('.u'),function(n){n.textContent=u;});}
+  function val(id){var v=parseFloat($(id).value);return isFinite(v)&&v>0?v:0;}
+  function calc(){
+    var per=val('per'),amt=val('amt');
+    if(amt>0&&!(per>0))per=unit==='g'?100:1;
+    var f=(amt>0&&per>0)?amt/per:1;
+    var r=function(id){return Math.round(val(id)*f*10)/10;};
+    return {f:f,amt:amt,cal:r('cal'),pro:r('pro'),carb:r('carb'),fat:r('fat')};
+  }
+  function updatePreview(){
+    var c=calc();
+    var any=val('cal')||val('pro')||val('carb')||val('fat');
+    $('preview').innerHTML=any?'You will log <b>'+fmt(c.cal)+' kcal</b> · P '+fmt(c.pro)+' · C '+fmt(c.carb)+' · F '+fmt(c.fat):'Nothing to add yet';
+  }
+  ['per','amt','cal','pro','carb','fat'].forEach(function(id){$(id).addEventListener('input',updatePreview);});
   $('form').addEventListener('submit',function(e){
     e.preventDefault();
-    var k=key(cur);
-    var serv=Math.max(0.1,parseFloat($('serv').value)||1);
-    var num=function(id){return Math.round(Math.max(0,parseFloat($(id).value)||0)*serv*10)/10;};
-    (data.days[k]=data.days[k]||[]).push({id:Date.now()+'',name:$('name').value.trim(),meal:$('meal').value,cal:num('cal'),pro:num('pro'),carb:num('carb'),fat:num('fat')});
+    var k=key(cur),c=calc();
+    (data.days[k]=data.days[k]||[]).push({id:Date.now()+'',name:$('name').value.trim(),meal:$('meal').value,cal:c.cal,pro:c.pro,carb:c.carb,fat:c.fat,amt:c.amt>0?fmt(c.amt)+' '+unit:''});
     save();
-    ['name','cal','pro','carb','fat'].forEach(function(id){$(id).value='';});
-    $('serv').value='1';setNote('Take or choose a photo of the nutrition table on the packaging.');
+    ['name','cal','pro','carb','fat','per','amt'].forEach(function(id){$(id).value='';});
+    setUnit('g');updatePreview();
+    setNote('Take or choose a photo of the nutrition table on the packaging.');
     $('name').focus();render();
   });
   $('list').addEventListener('click',function(e){
@@ -189,31 +211,63 @@ h2{font-size:1.05rem;margin:24px 0 8px}
     $('keybox').open=false;
     setNote(v?'Key saved. You can scan a label now.':'Key removed.');
   });
+  function viaImg(file){
+    return new Promise(function(res,rej){
+      var u=URL.createObjectURL(file),im=new Image();
+      im.onload=function(){URL.revokeObjectURL(u);res(im);};
+      im.onerror=function(){URL.revokeObjectURL(u);var e=new Error('photo');e.code='photo';rej(e);};
+      im.src=u;
+    });
+  }
+  function loadBmp(file){
+    if(window.createImageBitmap){return createImageBitmap(file).catch(function(){return viaImg(file);});}
+    return viaImg(file);
+  }
   function shrink(file){
-    return createImageBitmap(file).then(function(bmp){
-      var s=Math.min(1,1400/Math.max(bmp.width,bmp.height));
-      var cv=document.createElement('canvas');cv.width=Math.round(bmp.width*s);cv.height=Math.round(bmp.height*s);
+    return loadBmp(file).then(function(bmp){
+      var w=bmp.width||bmp.naturalWidth,h=bmp.height||bmp.naturalHeight;
+      var s=Math.min(1,1400/Math.max(w,h));
+      var cv=document.createElement('canvas');cv.width=Math.round(w*s);cv.height=Math.round(h*s);
       cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
-      return new Promise(function(res,rej){cv.toBlob(function(b){b?res(b):rej(new Error('encode'));},'image/jpeg',0.85);});
+      return new Promise(function(res,rej){cv.toBlob(function(b){if(b)res(b);else{var e=new Error('photo');e.code='photo';rej(e);}},'image/jpeg',0.85);});
     });
   }
   function b64(blob){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1]);};r.onerror=rej;r.readAsDataURL(blob);});}
-  var PROMPT='This is a photo of the nutrition label on a food product. Read it and reply with only a JSON object: {"name": product name if visible else "", "basis": short text such as "per serving (30 g)" or "per 100 g", "calories": kcal as a number, "protein": grams, "carbs": grams, "fat": grams, "readable": true or false}. Use kcal, never kJ. If the label has a per-serving column use it, otherwise use per 100 g. Use null for any value you cannot read clearly. Do not guess.';
-  function fill(id,v){if(typeof v==='number'&&isFinite(v)&&v>=0)$(id).value=String(Math.round(v*10)/10);}
+  var PROMPT='This is a photo of the nutrition label on a food product. Read it and reply with only a JSON object: {"name": product name if visible else "", "basis": short text such as "per 100 g" or "per serving (30 g)", "basis_grams": number of grams (or ml) the values refer to, "calories": kcal as a number, "protein": grams, "carbs": grams, "fat": grams, "readable": true or false}. Use kcal, never kJ. If the label has a per 100 g (or per 100 ml) column, use it and set basis_grams to 100. Only if there is no per 100 g column, use the per-serving column and set basis_grams to the serving size in grams or ml, or null if no gram size is printed. Keep decimals exactly as printed. Use null for any value you cannot read clearly. Do not guess.';
+  function fill(id,v){if(typeof v==='number'&&isFinite(v)&&v>=0)$(id).value=String(Math.round(v*100)/100);}
   function ask(blob){
     return b64(blob).then(function(data){
       return fetch('https://api.anthropic.com/v1/messages',{
         method:'POST',
         headers:{'content-type':'application/json','x-api-key':getKey(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-        body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:400,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:data}},{type:'text',text:PROMPT}]}]})
+        body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:500,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:data}},{type:'text',text:PROMPT}]}]})
       });
     }).then(function(resp){
-      if(!resp.ok){var e=new Error('http');e.status=resp.status;throw e;}
-      return resp.json();
+      if(resp.ok)return resp.json();
+      return resp.json().catch(function(){return {};}).then(function(body){
+        var e=new Error('http');e.status=resp.status;e.detail=body&&body.error&&body.error.message?String(body.error.message):'';throw e;
+      });
     }).then(function(j){
       var t=(j.content||[]).map(function(c){return c.text||'';}).join('');
-      return JSON.parse(t.replace(/```json|```/g,'').trim());
+      var a=t.indexOf('{'),z=t.lastIndexOf('}');
+      if(a<0||z<a){var e=new Error('parse');e.code='parse';throw e;}
+      try{return JSON.parse(t.slice(a,z+1));}catch(x){var e2=new Error('parse');e2.code='parse';throw e2;}
     });
+  }
+  function explain(e){
+    var st=e&&e.status,d=(e&&e.detail)||'';
+    if(e&&e.code==='photo')return 'Could not open that photo. Try taking a new one with the camera.';
+    if(e&&e.code==='parse')return 'Claude replied in a way the app could not read. Try the scan again.';
+    if(st===401)return 'The API key was rejected. Check it in Label scanning setup.';
+    if(st===403)return 'This API key is not allowed to do that. '+d;
+    if(st===429)return 'Too many scans. Wait a moment and try again.';
+    if(st===400&&/credit|balance|billing/i.test(d))return 'Your Anthropic credit has run out. Add credit in the console, then try again.';
+    if(st===404)return 'The AI model was not found. '+d;
+    if(st===413)return 'The photo is too large to send. Try again.';
+    if(st>=500)return 'Anthropic is busy right now. Try again in a minute.';
+    if(st)return 'Scan failed ('+st+'). '+d;
+    if(!navigator.onLine)return 'You are offline. Enter the values by hand.';
+    return 'Could not reach Anthropic. Check your connection and try again.';
   }
   $('scanbtn').addEventListener('click',function(e){
     if(!getKey()){e.preventDefault();$('keybox').open=true;setNote('Add your API key below first, then scan.',true);$('apikey').focus();}
@@ -227,15 +281,19 @@ h2{font-size:1.05rem;margin:24px 0 8px}
       if(!r||r.readable===false){setNote('Could not read the label. Try a sharper, well-lit photo of the nutrition table.',true);return;}
       if(r.name&&!$('name').value)$('name').value=String(r.name).slice(0,80);
       fill('cal',r.calories);fill('pro',r.protein);fill('carb',r.carbs);fill('fat',r.fat);
-      $('serv').value='1';
+      var bg=typeof r.basis_grams==='number'&&r.basis_grams>0?r.basis_grams:0;
+      if(bg){setUnit('g');$('per').value=String(bg);}else{setUnit('servings');$('per').value='1';}
+      $('amt').value='';
+      updatePreview();
       var miss=['calories','protein','carbs','fat'].filter(function(k){return typeof r[k]!=='number';});
-      setNote('Filled in '+(r.basis?String(r.basis):'from the label')+'. Check the numbers, then set how many servings you ate.'+(miss.length?' Could not read: '+miss.join(', ')+'.':''),miss.length>0);
+      setNote('Filled in '+(r.basis?String(r.basis):'from the label')+'. Check the numbers, then enter how much you ate ('+(bg?'g':'servings')+') below.'+(miss.length?' Could not read: '+miss.join(', ')+'.':''),miss.length>0);
+      $('amt').focus();
     }).catch(function(e){
-      var st=e&&e.status;
-      setNote(st===401?'The API key was rejected. Check it in Label scanning setup.':st===429?'Too many scans. Wait a moment and try again.':!navigator.onLine?'You are offline. Enter the values by hand.':'Scan failed. Try again or enter the values by hand.',true);
+      setNote(explain(e),true);
     }).then(function(){btn.removeAttribute('aria-disabled');$('photo').value='';});
   });
   if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}
+  updatePreview();
   render();
 })();
 </script>
